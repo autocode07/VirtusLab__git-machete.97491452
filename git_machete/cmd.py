@@ -995,27 +995,7 @@ class MacheteClient:
 
     def up(self, b: str, prompt_if_inferred_msg: Optional[str],
            prompt_if_inferred_yes_opt_msg: Optional[str]) -> str:
-        if b in self.managed_branches:
-            u = self.up_branch.get(b)
-            if u:
-                return u
-            else:
-                raise MacheteException(f"Branch `{b}` has no upstream branch")
-        else:
-            u = self.__infer_upstream(b)
-            if u:
-                if prompt_if_inferred_msg:
-                    if self.ask_if(prompt_if_inferred_msg % (b, u), prompt_if_inferred_yes_opt_msg % (b, u)) in ('y', 'yes'):
-                        return u
-                    else:
-                        sys.exit(1)
-                else:
-                    warn(
-                        f"branch `{b}` not found in the tree of branch dependencies; the upstream has been inferred to `{u}`")
-                    return u
-            else:
-                raise MacheteException(
-                    f"Branch `{b}` not found in the tree of branch dependencies and its upstream could not be inferred")
+        pass
 
     def slidable(self) -> List[str]:
         return [b for b in self.managed_branches if b in self.up_branch]
