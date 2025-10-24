@@ -572,8 +572,8 @@ class GitContext:
         ))
 
     def get_hook_path(self, hook_name: str) -> str:
-        hook_dir: str = self.get_config_or_none("core.hooksPath") or self.get_git_subpath("hooks")
-        return os.path.join(hook_dir, hook_name)
+        """TODO: Implement this function"""
+        pass
 
     def check_hook_executable(self, hook_path: str) -> bool:
         if not os.path.isfile(hook_path):
