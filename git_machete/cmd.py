@@ -74,11 +74,6 @@ class MacheteClient:
     def up_branch(self, val: Dict[str, str]) -> None:
         self._up_branch = val
 
-    def expect_in_managed_branches(self, b: str) -> None:
-        if b not in self.managed_branches:
-            raise MacheteException(
-                f"Branch `{b}` not found in the tree of branch dependencies.\nUse `git machete add {b}` or `git machete edit`")
-
     def expect_at_least_one_managed_branch(self) -> None:
         if not self.__roots:
             self.__raise_no_branches_error()
@@ -276,10 +271,6 @@ class MacheteClient:
         else:
             self.__annotations[b] = " ".join(words)
         self.save_definition_file()
-
-    def print_annotation(self, b: str) -> None:
-        if b in self.__annotations:
-            print(self.__annotations[b])
 
     def update(self) -> None:
         cb = self.__git.current_branch()
@@ -670,165 +661,6 @@ class MacheteClient:
             print(
                 f"The initial branch {bold(initial_branch)} has been slid out. Returned to nearest remaining managed branch {bold(nearest_remaining_branch)}")
 
-    def status(self, warn_on_yellow_edges: bool) -> None:
-        dfs_res = []
-
-        def prefix_dfs(u_: str, accumulated_path: List[Optional[str]]) -> None:
-            dfs_res.append((u_, accumulated_path))
-            if self.__down_branches.get(u_):
-                for (v, nv) in zip(self.__down_branches[u_][:-1], self.__down_branches[u_][1:]):
-                    prefix_dfs(v, accumulated_path + [nv])
-                prefix_dfs(self.__down_branches[u_][-1], accumulated_path + [None])
-
-        for u in self.__roots:
-            prefix_dfs(u, accumulated_path=[])
-
-        out = io.StringIO()
-        edge_color: Dict[str, str] = {}
-        fp_sha_cached: Dict[str, Optional[str]] = {}  # TODO (#110): default dict with None
-        fp_branches_cached: Dict[str, List[BRANCH_DEF]] = {}
-
-        def fp_sha(b: str) -> Optional[str]:
-            if b not in fp_sha_cached:
-                try:
-                    # We're always using fork point overrides, even when status is launched from discover().
-                    fp_sha_cached[b], fp_branches_cached[b] = self.__fork_point_and_containing_branch_defs(b, use_overrides=True)
-                except MacheteException:
-                    fp_sha_cached[b], fp_branches_cached[b] = None, []
-            return fp_sha_cached[b]
-
-        # Edge colors need to be precomputed
-        # in order to render the leading parts of lines properly.
-        for b in self.up_branch:
-            u = self.up_branch[b]
-            if self.is_merged_to(b, u):
-                edge_color[b] = DIM
-            elif not self.__git.is_ancestor_or_equal(u, b):
-                edge_color[b] = RED
-            elif self.__get_overridden_fork_point(b) or self.__git.commit_sha_by_revision(u) == fp_sha(b):
-                edge_color[b] = GREEN
-            else:
-                edge_color[b] = YELLOW
-
-        crb = self.__git.currently_rebased_branch_or_none()
-        ccob = self.__git.currently_checked_out_branch_or_none()
-
-        hook_path = self.__git.get_hook_path("machete-status-branch")
-        hook_executable = self.__git.check_hook_executable(hook_path)
-
-        def print_line_prefix(b_: str, suffix: str) -> None:
-            out.write("  ")
-            for p in accumulated_path[:-1]:
-                if not p:
-                    out.write("  ")
-                else:
-                    out.write(colored(f"{utils.vertical_bar()} ", edge_color[p]))
-            out.write(colored(suffix, edge_color[b_]))
-
-        for b, accumulated_path in dfs_res:
-            if b in self.up_branch:
-                print_line_prefix(b, f"{utils.vertical_bar()} \n")
-                if self.__cli_opts.opt_list_commits:
-                    if edge_color[b] in (RED, DIM):
-                        commits: List[Hash_ShortHash_Message] = self.__git.commits_between(fp_sha(b), f"refs/heads/{b}") if fp_sha(b) else []
-                    elif edge_color[b] == YELLOW:
-                        commits = self.__git.commits_between(f"refs/heads/{self.up_branch[b]}", f"refs/heads/{b}")
-                    else:  # edge_color == GREEN
-                        commits = self.__git.commits_between(fp_sha(b), f"refs/heads/{b}")
-
-                    for sha, short_sha, subject in commits:
-                        if sha == fp_sha(b):
-                            # fp_branches_cached will already be there thanks to the above call to 'fp_sha'.
-                            fp_branches_formatted: str = " and ".join(
-                                sorted(underline(lb_or_rb) for lb, lb_or_rb in fp_branches_cached[b]))
-                            fp_suffix: str = " %s %s %s seems to be a part of the unique history of %s" % \
-                                             (colored(utils.right_arrow(), RED), colored("fork point ???", RED),
-                                              "this commit" if self.__cli_opts.opt_list_commits_with_hashes else f"commit {short_sha}",
-                                              fp_branches_formatted)
-                        else:
-                            fp_suffix = ''
-                        print_line_prefix(b, utils.vertical_bar())
-                        out.write(" %s%s%s\n" % (
-                                  f"{dim(short_sha)}  " if self.__cli_opts.opt_list_commits_with_hashes else "", dim(subject),
-                                  fp_suffix))
-                elbow_ascii_only: Dict[str, str] = {DIM: "m-", RED: "x-", GREEN: "o-", YELLOW: "?-"}
-                elbow: str = u"└─" if not utils.ascii_only else elbow_ascii_only[edge_color[b]]
-                print_line_prefix(b, elbow)
-            else:
-                if b != dfs_res[0][0]:
-                    out.write("\n")
-                out.write("  ")
-
-            if b in (ccob, crb):  # i.e. if b is the current branch (checked out or being rebased)
-                if b == crb:
-                    prefix = "REBASING "
-                elif self.__git.is_am_in_progress():
-                    prefix = "GIT AM IN PROGRESS "
-                elif self.__git.is_cherry_pick_in_progress():
-                    prefix = "CHERRY-PICKING "
-                elif self.__git.is_merge_in_progress():
-                    prefix = "MERGING "
-                elif self.__git.is_revert_in_progress():
-                    prefix = "REVERTING "
-                else:
-                    prefix = ""
-                current = "%s%s" % (bold(colored(prefix, RED)), bold(underline(b, star_if_ascii_only=True)))
-            else:
-                current = bold(b)
-
-            anno: str = f"  {dim(self.__annotations[b])}" if b in self.__annotations else ""
-
-            s, remote = self.__git.get_combined_remote_sync_status(b)
-            sync_status = {
-                NO_REMOTES: "",
-                UNTRACKED: colored(" (untracked)", ORANGE),
-                IN_SYNC_WITH_REMOTE: "",
-                BEHIND_REMOTE: colored(f" (behind {remote})", RED),
-                AHEAD_OF_REMOTE: colored(f" (ahead of {remote})", RED),
-                DIVERGED_FROM_AND_OLDER_THAN_REMOTE: colored(f" (diverged from & older than {remote})", RED),
-                DIVERGED_FROM_AND_NEWER_THAN_REMOTE: colored(f" (diverged from {remote})", RED)
-            }[s]
-
-            hook_output = ""
-            if hook_executable:
-                debug("status()", f"running machete-status-branch hook ({hook_path}) for branch {b}")
-                hook_env = dict(os.environ, ASCII_ONLY=str(utils.ascii_only).lower())
-                status_code, stdout, stderr = utils.popen_cmd(hook_path, b, cwd=self.__git.get_root_dir(),
-                                                              env=hook_env)
-                if status_code == 0:
-                    if not stdout.isspace():
-                        hook_output = f"  {stdout.rstrip()}"
-                else:
-                    debug("status()",
-                          f"machete-status-branch hook ({hook_path}) for branch {b} returned {status_code}; stdout: '{stdout}'; stderr: '{stderr}'")
-
-            out.write(current + anno + sync_status + hook_output + "\n")
-
-        sys.stdout.write(out.getvalue())
-        out.close()
-
-        yellow_edge_branches = [k for k, v in edge_color.items() if v == YELLOW]
-        if yellow_edge_branches and warn_on_yellow_edges:
-            if len(yellow_edge_branches) == 1:
-                first_part = f"yellow edge indicates that fork point for `{yellow_edge_branches[0]}` is probably incorrectly inferred,\n" \
-                             f"or that some extra branch should be between `{self.up_branch[yellow_edge_branches[0]]}` and `{yellow_edge_branches[0]}`"
-            else:
-                affected_branches = ", ".join(map(lambda x: f"`{x}`", yellow_edge_branches))
-                first_part = f"yellow edges indicate that fork points for {affected_branches} are probably incorrectly inferred" \
-                             f"or that some extra branch should be added between each of these branches and its parent"
-
-            if not self.__cli_opts.opt_list_commits:
-                second_part = "Run `git machete status --list-commits` or `git machete status --list-commits-with-hashes` to see more details"
-            elif len(yellow_edge_branches) == 1:
-                second_part = f"Consider using `git machete fork-point --override-to=<revision>|--override-to-inferred|--override-to-parent {yellow_edge_branches[0]}`\n" \
-                              f"or reattaching `{yellow_edge_branches[0]}` under a different parent branch"
-            else:
-                second_part = "Consider using `git machete fork-point --override-to=<revision>|--override-to-inferred|--override-to-parent <branch>` for each affected branch" \
-                              "or reattaching the affected branches under different parent branches"
-
-            sys.stderr.write("\n")
-            warn(f"{first_part}.\n\n{second_part}.")
-
     def delete_unmanaged(self) -> None:
         branches_to_delete = excluding(self.__git.local_branches(), self.managed_branches)
         cb = self.__git.current_branch_or_none()
@@ -973,49 +805,6 @@ class MacheteClient:
         if index == -1:
             raise MacheteException(f"Branch `{b}` has no predecessor")
         return self.managed_branches[index]
-
-    def root_branch(self, b: str, if_unmanaged: int) -> str:
-        if b not in self.managed_branches:
-            if self.__roots:
-                if if_unmanaged == PICK_FIRST_ROOT:
-                    warn(
-                        f"{b} is not a managed branch, assuming {self.__roots[0]} (the first root) instead as root")
-                    return self.__roots[0]
-                else:  # if_unmanaged == PICK_LAST_ROOT
-                    warn(
-                        f"{b} is not a managed branch, assuming {self.__roots[-1]} (the last root) instead as root")
-                    return self.__roots[-1]
-            else:
-                self.__raise_no_branches_error()
-        u = self.up_branch.get(b)
-        while u:
-            b = u
-            u = self.up_branch.get(b)
-        return b
-
-    def up(self, b: str, prompt_if_inferred_msg: Optional[str],
-           prompt_if_inferred_yes_opt_msg: Optional[str]) -> str:
-        if b in self.managed_branches:
-            u = self.up_branch.get(b)
-            if u:
-                return u
-            else:
-                raise MacheteException(f"Branch `{b}` has no upstream branch")
-        else:
-            u = self.__infer_upstream(b)
-            if u:
-                if prompt_if_inferred_msg:
-                    if self.ask_if(prompt_if_inferred_msg % (b, u), prompt_if_inferred_yes_opt_msg % (b, u)) in ('y', 'yes'):
-                        return u
-                    else:
-                        sys.exit(1)
-                else:
-                    warn(
-                        f"branch `{b}` not found in the tree of branch dependencies; the upstream has been inferred to `{u}`")
-                    return u
-            else:
-                raise MacheteException(
-                    f"Branch `{b}` not found in the tree of branch dependencies and its upstream could not be inferred")
 
     def slidable(self) -> List[str]:
         return [b for b in self.managed_branches if b in self.up_branch]
@@ -1198,66 +987,6 @@ class MacheteClient:
         else:
             raise MacheteException(f"Invalid direction: `{param}` expected: {allowed_directions(allow_current)}")
 
-    def __match_log_to_filtered_reflogs(self, b: str) -> Generator[Tuple[str, List[BRANCH_DEF]], None, None]:
-
-        if b not in self.__git.local_branches():
-            raise MacheteException(f"`{b}` is not a local branch")
-
-        if self.__branch_defs_by_sha_in_reflog is None:
-            def generate_entries() -> Generator[Tuple[str, BRANCH_DEF], None, None]:
-                for lb in self.__git.local_branches():
-                    lb_shas = set()
-                    for sha_ in self.filtered_reflog(lb, prefix="refs/heads/"):
-                        lb_shas.add(sha_)
-                        yield sha_, (lb, lb)
-                    rb = self.__git.combined_counterpart_for_fetching_of_branch(lb)
-                    if rb:
-                        for sha_ in self.filtered_reflog(rb, prefix="refs/remotes/"):
-                            if sha_ not in lb_shas:
-                                yield sha_, (lb, rb)
-
-            self.__branch_defs_by_sha_in_reflog = {}
-            for sha, branch_def in generate_entries():
-                if sha in self.__branch_defs_by_sha_in_reflog:
-                    # The practice shows that it's rather unlikely for a given commit to appear on filtered reflogs of two unrelated branches
-                    # ("unrelated" as in, not a local branch and its remote counterpart) but we need to handle this case anyway.
-                    self.__branch_defs_by_sha_in_reflog[sha] += [branch_def]
-                else:
-                    self.__branch_defs_by_sha_in_reflog[sha] = [branch_def]
-
-            def log_result() -> Generator[str, None, None]:
-                branch_defs: List[BRANCH_DEF]
-                sha_: str
-                for sha_, branch_defs in self.__branch_defs_by_sha_in_reflog.items():
-                    def branch_def_to_str(lb: str, lb_or_rb: str) -> str:
-                        return lb if lb == lb_or_rb else f"{lb_or_rb} (remote counterpart of {lb})"
-
-                    joined_branch_defs = ", ".join(map(tupled(branch_def_to_str), branch_defs))
-                    yield dim(f"{sha_} => {joined_branch_defs}")
-
-            debug(f"match_log_to_filtered_reflogs({b})",
-                  "branches containing the given SHA in their filtered reflog: \n%s\n" % "\n".join(log_result()))
-
-        for sha in self.__git.spoonfeed_log_shas(b):
-            if sha in self.__branch_defs_by_sha_in_reflog:
-                # The entries must be sorted by lb_or_rb to make sure the upstream inference is deterministic
-                # (and does not depend on the order in which `generate_entries` iterated through the local branches).
-                branch_defs: List[BRANCH_DEF] = self.__branch_defs_by_sha_in_reflog[sha]
-
-                def lb_is_not_b(lb: str, lb_or_rb: str) -> bool:
-                    return lb != b
-
-                containing_branch_defs = sorted(filter(tupled(lb_is_not_b), branch_defs), key=get_second)
-                if containing_branch_defs:
-                    debug(f"match_log_to_filtered_reflogs({b})",
-                          f"commit {sha} found in filtered reflog of {' and '.join(map(get_second, branch_defs))}")
-                    yield sha, containing_branch_defs
-                else:
-                    debug(f"match_log_to_filtered_reflogs({b})",
-                          f"commit {sha} found only in filtered reflog of {' and '.join(map(get_second, branch_defs))}; ignoring")
-            else:
-                debug(f"match_log_to_filtered_reflogs({b})", f"commit {sha} not found in any filtered reflog")
-
     def __infer_upstream(self, b: str, condition: Callable[[str], bool] = lambda u: True, reject_reason_message: str = "") -> Optional[str]:
         for sha, containing_branch_defs in self.__match_log_to_filtered_reflogs(b):
             debug(f"infer_upstream({b})",
@@ -1279,10 +1008,6 @@ class MacheteClient:
     @staticmethod
     def config_key_for_override_fork_point_to(b: str) -> str:
         return f"machete.overrideForkPoint.{b}.to"
-
-    @staticmethod
-    def config_key_for_override_fork_point_while_descendant_of(b: str) -> str:
-        return f"machete.overrideForkPoint.{b}.whileDescendantOf"
 
     # Also includes config that is incomplete (only one entry out of two) or otherwise invalid.
     def has_any_fork_point_override_config(self, b: str) -> bool:
@@ -1340,10 +1065,6 @@ class MacheteClient:
         debug(f"get_overridden_fork_point({b})",
               f"since branch {b} is descendant of while_descendant_of={while_descendant_of}, fork point of {b} is overridden to {to}")
         return to
-
-    def unset_fork_point_override(self, b: str) -> None:
-        self.__git.unset_config(self.config_key_for_override_fork_point_to(b))
-        self.__git.unset_config(self.config_key_for_override_fork_point_while_descendant_of(b))
 
     def set_fork_point_override(self, b: str, to_revision: str) -> None:
         if b not in self.__git.local_branches():
