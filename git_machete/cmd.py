@@ -1157,24 +1157,6 @@ class MacheteClient:
         debug('sync_annotations_to_github_prs()',
               'Current GitHub user is ' + (current_user or '<none>'))
         pr: GitHubPullRequest
-        for pr in derive_pull_requests(org, repo):
-            if pr.head in self.managed_branches:
-                debug('sync_annotations_to_github_prs()',
-                      f'{pr} corresponds to a managed branch')
-                anno: str = f'PR #{pr.number}'
-                if pr.user != current_user:
-                    anno += f' ({pr.user})'
-                u: Optional[str] = self.up_branch.get(pr.head)
-                if pr.base != u:
-                    warn(f'branch `{pr.head}` has a different base in PR #{pr.number} (`{pr.base}`) '
-                         f'than in machete file (`{u or "<none, is a root>"}`)')
-                    anno += f" WRONG PR BASE or MACHETE PARENT? PR has '{pr.base}'"
-                if self.__annotations.get(pr.head) != anno:
-                    print(fmt(f'Annotating <b>{pr.head}</b> as `{anno}`'))
-                    self.__annotations[pr.head] = anno
-            else:
-                debug('sync_annotations_to_github_prs()',
-                      f'{pr} does NOT correspond to a managed branch')
         self.save_definition_file()
 
     # Parse and evaluate direction against current branch for show/go commands
