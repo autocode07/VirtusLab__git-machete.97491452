@@ -1389,10 +1389,8 @@ class MacheteClient:
         rems: List[str] = self.__git.remotes()
         can_pick_other_remote = len(rems) > 1
         other_remote_choice = "o[ther-remote]" if can_pick_other_remote else ""
-        rb = f"{new_remote}/{b}"
         if not self.__git.commit_sha_by_revision(rb, prefix="refs/remotes/"):
             ask_message = f"Push untracked branch {bold(b)} to {bold(new_remote)}?" + pretty_choices('y', 'N', 'q', 'yq', other_remote_choice)
-            ask_opt_yes_message = f"Pushing untracked branch {bold(b)} to {bold(new_remote)}..."
             ans = self.ask_if(ask_message, ask_opt_yes_message,
                               override_answer=None if self.__git.cli_opts.opt_push_untracked else "N")
             if ans in ('y', 'yes', 'yq'):
@@ -1419,30 +1417,6 @@ class MacheteClient:
                 f"Branch {bold(b)} is untracked, it diverged from its remote counterpart candidate {bold(rb)}, and has {bold('older')} commits than {bold(rb)}.",
             DIVERGED_FROM_AND_NEWER_THAN_REMOTE:
                 f"Branch {bold(b)} is untracked, it diverged from its remote counterpart candidate {bold(rb)}, and has {bold('newer')} commits than {bold(rb)}."
-        }[relation]
-
-        ask_message, ask_opt_yes_message = {
-            IN_SYNC_WITH_REMOTE: (
-                f"Set the remote of {bold(b)} to {bold(new_remote)} without pushing or pulling?" + pretty_choices('y', 'N', 'q', 'yq', other_remote_choice),
-                f"Setting the remote of {bold(b)} to {bold(new_remote)}..."
-            ),
-            BEHIND_REMOTE: (
-                f"Pull {bold(b)} (fast-forward only) from {bold(new_remote)}?" + pretty_choices('y', 'N', 'q', 'yq', other_remote_choice),
-                f"Pulling {bold(b)} (fast-forward only) from {bold(new_remote)}..."
-            ),
-            AHEAD_OF_REMOTE: (
-                f"Push branch {bold(b)} to {bold(new_remote)}?" + pretty_choices('y', 'N', 'q', 'yq',
-                                                                                 other_remote_choice),
-                f"Pushing branch {bold(b)} to {bold(new_remote)}..."
-            ),
-            DIVERGED_FROM_AND_OLDER_THAN_REMOTE: (
-                f"Reset branch {bold(b)} to the commit pointed by {bold(rb)}?" + pretty_choices('y', 'N', 'q', 'yq', other_remote_choice),
-                f"Resetting branch {bold(b)} to the commit pointed by {bold(rb)}..."
-            ),
-            DIVERGED_FROM_AND_NEWER_THAN_REMOTE: (
-                f"Push branch {bold(b)} with force-with-lease to {bold(new_remote)}?" + pretty_choices('y', 'N', 'q', 'yq', other_remote_choice),
-                f"Pushing branch {bold(b)} with force-with-lease to {bold(new_remote)}..."
-            )
         }[relation]
 
         override_answer: Optional[str] = {
