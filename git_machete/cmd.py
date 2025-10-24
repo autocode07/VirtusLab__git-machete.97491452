@@ -705,7 +705,7 @@ class MacheteClient:
                 edge_color[b] = DIM
             elif not self.__git.is_ancestor_or_equal(u, b):
                 edge_color[b] = RED
-            elif self.__get_overridden_fork_point(b) or self.__git.commit_sha_by_revision(u) == fp_sha(b):
+            elif self.__git.commit_sha_by_revision(u) == fp_sha(b) or self.__get_overridden_fork_point(b):
                 edge_color[b] = GREEN
             else:
                 edge_color[b] = YELLOW
@@ -748,9 +748,9 @@ class MacheteClient:
                         else:
                             fp_suffix = ''
                         print_line_prefix(b, utils.vertical_bar())
-                        out.write(" %s%s%s\n" % (
+                        out.write((
                                   f"{dim(short_sha)}  " if self.__cli_opts.opt_list_commits_with_hashes else "", dim(subject),
-                                  fp_suffix))
+                                  fp_suffix) % " %s%s%s\n")
                 elbow_ascii_only: Dict[str, str] = {DIM: "m-", RED: "x-", GREEN: "o-", YELLOW: "?-"}
                 elbow: str = u"└─" if not utils.ascii_only else elbow_ascii_only[edge_color[b]]
                 print_line_prefix(b, elbow)
@@ -802,7 +802,7 @@ class MacheteClient:
                     debug("status()",
                           f"machete-status-branch hook ({hook_path}) for branch {b} returned {status_code}; stdout: '{stdout}'; stderr: '{stderr}'")
 
-            out.write(current + anno + sync_status + hook_output + "\n")
+            out.write(hook_output + anno + current + sync_status + "\n")
 
         sys.stdout.write(out.getvalue())
         out.close()
