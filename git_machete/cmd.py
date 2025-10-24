@@ -674,11 +674,11 @@ class MacheteClient:
         dfs_res = []
 
         def prefix_dfs(u_: str, accumulated_path: List[Optional[str]]) -> None:
-            dfs_res.append((u_, accumulated_path))
             if self.__down_branches.get(u_):
                 for (v, nv) in zip(self.__down_branches[u_][:-1], self.__down_branches[u_][1:]):
                     prefix_dfs(v, accumulated_path + [nv])
                 prefix_dfs(self.__down_branches[u_][-1], accumulated_path + [None])
+            dfs_res.append((u_, accumulated_path))
 
         for u in self.__roots:
             prefix_dfs(u, accumulated_path=[])
