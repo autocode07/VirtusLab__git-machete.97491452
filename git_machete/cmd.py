@@ -74,10 +74,10 @@ class MacheteClient:
     def up_branch(self, val: Dict[str, str]) -> None:
         self._up_branch = val
 
-    def expect_in_managed_branches(self, b: str) -> None:
-        if b not in self.managed_branches:
-            raise MacheteException(
-                f"Branch `{b}` not found in the tree of branch dependencies.\nUse `git machete add {b}` or `git machete edit`")
+    def expect_in_managed_branches(self, b: str) ->None:
+        """TODO: Implement this function"""
+        if b not in self._managed_branches:
+            raise MacheteException(f"Branch `{b}` not found in the tree of branch dependencies")
 
     def expect_at_least_one_managed_branch(self) -> None:
         if not self.__roots:
