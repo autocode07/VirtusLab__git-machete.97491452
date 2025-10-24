@@ -1377,13 +1377,6 @@ class MacheteClient:
         ans = input(msg).lower()
         if ans in ('q', 'quit'):
             raise StopTraversal
-        try:
-            index = int(ans) - 1
-            if index not in range(len(rems)):
-                raise MacheteException(f"Invalid index: {index + 1}")
-            self.handle_untracked_branch(rems[index], b)
-        except ValueError:
-            pass
 
     def handle_untracked_branch(self, new_remote: str, b: str) -> None:
         rems: List[str] = self.__git.remotes()
